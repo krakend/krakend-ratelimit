@@ -98,30 +98,22 @@ func (t *TokenBucket) Allow() bool {
 }
 
 func (t *TokenBucket) canConsume() bool {
-	if t.tokens > 0 {
-		// delay the refill until the bucket is empty
-		t.tokens--
-		return true
+	if elapsed := t.clock.Since(t.lastRefill); elapsed >= t.fillInterval {
+		tokensToAdd := uint64(elapsed / t.fillInterval)
+		t.lastRefill = t.lastRefill.Add(time.Duration(tokensToAdd) * t.fillInterval)
+
+		if tokensToAdd >= t.capacity-t.tokens {
+			t.tokens = t.capacity
+		} else {
+			t.tokens += tokensToAdd
+		}
 	}
 
-	// if there are no more tokens in the bucket, calculate how many tokens should be added
-	tokensToAdd := uint64(t.clock.Since(t.lastRefill) / t.fillInterval)
-
-	// if there are no tokens to be added to the empty bucket
-	if tokensToAdd == 0 {
+	if t.tokens == 0 {
 		return false
 	}
 
-	// update the time of the last refill depending on how many tokens we added
-	t.lastRefill = t.lastRefill.Add(time.Duration(tokensToAdd) * t.fillInterval)
-
-	// normalize the amount of tokens to add
-	if t.tokens+tokensToAdd > t.capacity {
-		t.tokens = t.capacity
-		return true
-	}
-
-	t.tokens += tokensToAdd - 1
+	t.tokens--
 	return true
 }
 
